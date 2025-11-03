@@ -1,0 +1,196 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+void main() => runApp(TaskManagerApp());
+
+class TaskManagerApp extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Task Manager with Reminders',
+      theme: ThemeData(
+        primarySwatch: Colors.blue,
+      ),
+      home: TaskHomePage(),
+    );
+  }
+}
+
+class Task {
+  String title;
+  DateTime? reminderTime;
+  bool isCompleted;
+
+  Task({
+    required this.title,
+    this.reminderTime,
+    this.isCompleted = false,
+  });
+}
+
+class TaskHomePage extends StatefulWidget {
+  @override
+  _TaskHomePageState createState() => _TaskHomePageState();
+}
+
+class _TaskHomePageState extends State<TaskHomePage> {
+  final List<Task> tasks = [];
+  final TextEditingController taskController = TextEditingController();
+
+  final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
+      FlutterLocalNotificationsPlugin();
+
+  @override
+  void initState() {
+    super.initState();
+    initializeNotifications();
+  }
+
+  void initializeNotifications() {
+    final androidInitSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    final initSettings = InitializationSettings(android: androidInitSettings);
+    flutterLocalNotificationsPlugin.initialize(initSettings);
+  }
+
+  Future<void> scheduleNotification(Task task, int id) async {
+    if (task.reminderTime != null) {
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id,
+        'Reminder: ${task.title}',
+        'It\'s time to complete your task.',
+        tz.TZDateTime.from(task.reminderTime!, tz.local),
+        const NotificationDetails(
+          android: AndroidNotificationDetails('task_reminder_channel', 'Task Reminders'),
+        ),
+        androidAllowWhileIdle: true,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    }
+  }
+
+  void addTask() {
+    final String title = taskController.text.trim();
+    if (title.isEmpty) return;
+    final newTask = Task(title: title);
+    setState(() {
+      tasks.add(newTask);
+    });
+    taskController.clear();
+  }
+
+  void deleteTask(int index) {
+    setState(() {
+      tasks.removeAt(index);
+    });
+  }
+
+  Future<void> pickReminderTime(int index) async {
+    final selectedTime = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now().add(Duration(minutes: 1)),
+      firstDate: DateTime.now(),
+      lastDate: DateTime.now().add(Duration(days: 365)),
+    );
+
+    if (selectedTime != null) {
+      final selectedTimeOfDay = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.now(),
+      );
+
+      if (selectedTimeOfDay != null) {
+        final reminderDateTime = DateTime(
+          selectedTime.year,
+          selectedTime.month,
+          selectedTime.day,
+          selectedTimeOfDay.hour,
+          selectedTimeOfDay.minute,
+        );
+
+        setState(() {
+          tasks[index].reminderTime = reminderDateTime;
+        });
+
+        await scheduleNotification(tasks[index], index);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Task Manager with Reminders'),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(8.0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: taskController,
+                    decoration: InputDecoration(
+                      labelText: 'New Task',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: addTask,
+                  child: Text('Add'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: tasks.length,
+              itemBuilder: (context, index) {
+                final task = tasks[index];
+                return ListTile(
+                  leading: Checkbox(
+                    value: task.isCompleted,
+                    onChanged: (bool? value) {
+                      setState(() {
+                        task.isCompleted = value ?? false;
+                      });
+                    },
+                  ),
+                  title: Text(
+                    task.title,
+                    style: TextStyle(
+                      decoration:
+                          task.isCompleted ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  subtitle: task.reminderTime != null
+                      ? Text('Reminder: ${task.reminderTime}')
+                      : null,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: Icon(Icons.alarm),
+                        tooltip: 'Set Reminder',
+                        onPressed: () => pickReminderTime(index),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.delete),
+                        tooltip: 'Delete',
+                        onPressed: () => deleteTask(index),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
